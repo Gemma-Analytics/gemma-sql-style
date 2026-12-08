@@ -79,6 +79,7 @@ extended_capitalisation_policy = upper
 # https://docs.sqlfluff.com/en/stable/rules.html#convention-bundle
 # we activate rules CV01, CV02, CV03, CV05, CV07, CV08, CV10, CV11
 [sqlfluff:rules:convention.not_equal]
+preferred_not_equal_style = c_style
 [sqlfluff:rules:convention.coalesce]
 [sqlfluff:rules:convention.select_trailing_comma]
 select_clause_trailing_comma = forbid

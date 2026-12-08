@@ -39,9 +39,15 @@ Therefore, if you are unsure about the formatting, try to format it in a way tha
     - [Window functions](#window-functions)
 * [Linting SQL using SQLFluff](#formatting-sql-using-sqlfluff)
 * [dbt Guidelines](#dbt-guidelines)
+  + [Project structure](#project-structure)
   + [Model naming](#model-naming)
   + [Model configuration](#model-configuration)
   + [Modeling](#modeling)
+  + [Keys and ids](#keys-and-ids)
+  + [Dates and timestamps](#dates-and-timestamps)
+  + [Incremental models](#incremental-models)
+  + [Snapshots](#snapshots)
+  + [Manual fixes](#manual-fixes)
   + [Testing](#testing)
   + [Documentation](#documentation)
   + [YAML Style Guide](#yaml-style-guide)
@@ -140,15 +146,17 @@ group by 1
   * Every table must define its primary key explicitly from the start using a descriptive name like `user_id`, `item_id`, etc.
   * Naming should be consistent across the repo to clearly identify the origin of each field.
   * Renaming should be on the lowest dbt model level -> base models
-  * Boolean fields should be appropriately prefixed, e.g. with `is_`, `has_`, `was_`, or `does_`
+  * Boolean fields should be appropriately prefixed, e.g. with `is_`, `has_`, `was_`, `does_`, `can_` or `should_`
   * Date fields should be suffixed with `_on` or `_date`
   * Timestamp fields should be suffixed with `_at`
   * Timestamp or date fields truncated to a period (e.g. year, quarter, month) should be suffixed with that period, e.g. `_month`
+  * Duration fields should be suffixed with their unit: `_seconds`, `_minutes`, `_hours`, `_days`
+  * On a history model, a field that holds today's value on every row should be prefixed with `current_`. Without the prefix, a filter on the field looks like a filter per period, but it removes the whole entity.
   * Write all names of a project in one language. In a German project, use the German form of the prefixes and suffixes above, so that no name mixes two languages:
 
     | Field type | English | German |
     | --- | --- | --- |
-    | Boolean | `is_`, `has_`, `was_`, `does_` | `ist_`, `hat_`, `war_` |
+    | Boolean | `is_`, `has_`, `was_`, `does_`, `can_`, `should_` | `ist_`, `hat_`, `war_`, `kann_`, `soll_` |
     | Date | `_on`, `_date` | `_am`, `_datum` |
     | Timestamp | `_at` | `_um` |
     | Truncated period | `_month`, `_quarter`, `_year` | `_monat`, `_quartal`, `_jahr` |
@@ -255,7 +263,7 @@ SELECT
 FROM users AS managers
   LEFT JOIN users AS employees
     ON employees.manager_id = managers.id
-WHERE NOT employees.id IS NULL
+WHERE employees.id IS NOT NULL
 ```
 
 #### Comments
@@ -383,8 +391,9 @@ FROM users
   * Left align SQL keywords
   * Field names and field calculations are indented
   * Sub-keywords that belong to a keyword group are also indented
-  * Every indention level is 1 tab = 2 spaces
-  * The first field name is indentation to the same level as the other field names. It is also acceptable to align it with the subsequent commas.
+  * Indent with spaces, never with tabs
+  * In a list of selected fields, the leading comma sits 2 spaces in and each field name sits 4 spaces in, so that the field names line up
+  * Other nested lines (joins under `FROM`, conditions under `WHERE`) are indented by 2 spaces
 
 
 ```sql
@@ -396,7 +405,7 @@ SELECT
 FROM users
 WHERE email LIKE '%@gmail.com'
 
--- Also acceptable
+-- Bad: the first field is aligned with the commas
 SELECT
   user_id
   , email
@@ -414,7 +423,7 @@ SELECT user_id, email
 
   * Each `WHEN`/`ELSE` of a `CASE` statement should be on its own line.
   * The `THEN` can be on the same line as the `WHEN` keyword if it fits the 88 characters limit
-  * If a `WHEN` clause has logical operators, move the conditions to their own lines
+  * The conditions of one `WHEN` stay on one line when they fit the 88 characters limit. Only a longer condition puts each `AND`/`OR` on its own indented line
 
 
 ```sql
@@ -429,16 +438,25 @@ SELECT
 
 FROM events
 
--- Good:
+-- Good: the conditions fit on one line
+SELECT
+    event_id
+  , CASE
+      WHEN event_name = 'viewed_homepage' OR event_name = 'home' THEN 'Homepage'
+      WHEN event_name = 'viewed_editor' AND type = 'edit' THEN 'Editor'
+      ELSE 'Other'
+    END AS page_name
+
+FROM events
+
+-- Good: a condition that does not fit on one line
 SELECT
     event_id
   , CASE
       WHEN event_name = 'viewed_homepage'
-        OR event_name = 'home'
+        OR (event_name = 'home' AND event_source = 'mobile_application')
+        OR event_name = 'landing_page_redirect'
         THEN 'Homepage'
-      WHEN event_name = 'viewed_editor'
-        AND type = 'edit'
-        THEN 'Editor'
       ELSE 'Other'
     END AS page_name
 
@@ -462,8 +480,7 @@ FROM events
 * For multiple `OR` conditions try to use the `IN` operator if possible
 * Boolean special rules
   - fields can be used without comparison IF their naming is appropriate (e.g. is_active)
-  - Negations are at the earliest possible point, e.g. `NOT name IS NULL` instead of `name IS NOT NULL`
-  - Use negation where possible (e.g. `NOT name = 'test'` instead of `name != 'test'`)
+  - Write a negation the way it reads: `name IS NOT NULL` instead of `NOT name IS NULL`, and `type != 'test'` instead of `NOT type = 'test'`
 * Use parentheses abundantly - too many parentheses are better than too few
 * Readability is key - if in doubt, and especially if getting complex, choose what's most readable and add comments wherever possible
 
@@ -482,7 +499,7 @@ SELECT
 
 FROM users
 WHERE created_at >= '2019-01-01' -- [add a comment why excluding them here]
-  AND NOT type = 'test'
+  AND type != 'test'
   AND is_active -- no need to write = TRUE
 ORDER BY user_id ASC
 
@@ -491,7 +508,7 @@ SELECT
   *
 
 FROM users
-WHERE created_at >= '2019-01-01' AND type != 'test' AND is_active = true
+WHERE created_at >= '2019-01-01' AND NOT type = 'test' AND is_active = true
 ORDER BY user_id ASC
 
 -- good
@@ -583,6 +600,7 @@ GROUP BY 1,2,4,5,6,7,9
 * If we use `INNER JOIN`, we make it explicit (`INNER JOIN` instead of just `JOIN`), and add a comment why - remember, all `JOIN`s are `LEFT JOIN`s @ Gemma unless there is a specific reason to do otherwise! (to avoid `NULL`s doesn't count as a reason: if `NULL`s are not allowed, you must test for it instead of forcing it)
 * If we use the `CROSS JOIN`, we make it explicit and add a comment, except for `JSONB` functions such as `JSONB_ARRAY_ELEMENTS()`, which can be cross-joined using the comma notation
 * Naming of aliases, see [Table name conventions](#table-name-conventions)
+* In a query with two or more tables, qualify every column with its table name or alias
 * `JOIN`s are part of the `FROM` keyword group and must be indented accordingly
 * All join conditions have their own line, and the joined table's columns always appear on the left side of any condition
 * Because our primary keys are usually called `id`, we rarely use the `USING` keyword, but if we do, it is in a new line and indented
@@ -617,8 +635,8 @@ SELECT
 FROM users AS managers
   LEFT JOIN users AS employees
     ON employees.manager_id = managers.id
-    AND NOT employees.branch = managers.branch
-WHERE NOT employees.id IS NULL
+    AND employees.branch != managers.branch
+WHERE employees.id IS NOT NULL
 
 -- Bad
 SELECT
@@ -636,9 +654,7 @@ GROUP BY 1
 #### Group by style
 
   * If at all possible, group by referencing the column position(s) with integers
-  * Try to use as few as possible `GROUP BY` fields. It is a bad sign if you
-    group by more than 2-3 fields. Use CTEs instead. Have a read:
-    [group-by-1](https://www.getdbt.com/blog/write-better-sql-a-defense-of-group-by-1)
+  * Have a read: [group-by-1](https://www.getdbt.com/blog/write-better-sql-a-defense-of-group-by-1)
   * In very rare cases it may be necessary to add a field name to the `GROUP BY` fields, in that case add the explicit column name after the integers
 
 
@@ -698,6 +714,7 @@ GROUP BY TIMESTAMP_TRUNC(created_at, year)
 
 * Use CTEs instead of subqueries whenever at all possible - subqueries are less readable and cannot be reused
 * First-level CTEs start and end with an empty line
+* An empty line separates the last selected field from `FROM`
 * Give your CTEs meaningful names - you can always alias them later if the CTE name is long
 
 ```sql
@@ -728,7 +745,9 @@ FROM (
 
 * Starting and closing CTE parentheses are on the same line if you have multiple CTEs (easier to out-comment)
 * dbt: Always have clean "import" CTEs that consist just of a reference to other dbt models at the start - this way you make it clear which models are references, and the sources are reusable for different calculations within the query
-* Optional: When using CTEs, have a final CTE called "final" at the end of the model
+* An import CTE uses `SELECT *` only when the model needs all or most of the columns. Otherwise the import CTE selects the columns that the model uses
+* End a model with a CTE called `final` and `SELECT * FROM final`
+* The `final` CTE lists every column by name. Other CTEs may use `SELECT *` to pass columns through
 
 
 ```sql
@@ -758,7 +777,9 @@ WITH orders AS(
 ), final AS(
 
   SELECT
-      orders.*
+      orders.order_id
+    , orders.user_id
+    , orders.type
     , revenue.rev_per_id
     , total.total_by_id
 
@@ -767,7 +788,7 @@ WITH orders AS(
       ON revenue.user_id = orders.user_id
     LEFT JOIN total
       ON total.user_id = orders.user_id
-  WHERE NOT source.type = 'test'
+  WHERE orders.type != 'test'
 
 )
 
@@ -813,7 +834,7 @@ WHERE source.type != 'test'
 
 #### Equations
 
-* Use `NOT a = b` or `a != b` over `a <> b` (simply because its more readable)
+* Use `a != b`, never `a <> b` (simply because its more readable)
 
 
 ```sql
@@ -822,7 +843,14 @@ SELECT
   COUNT(*) AS real_users_count
 
 FROM users
-WHERE NOT type = 'test'
+WHERE type != 'test'
+
+-- Bad
+SELECT
+  COUNT(*) AS real_users_count
+
+FROM users
+WHERE type <> 'test'
 ```
 
 #### Parenthesis
@@ -900,6 +928,7 @@ FROM users
 
 * You can leave it on its own line or break it up into multiple ones depending on its length ([Line character limit](#line-character-limit))
 * If the window is long, or used more than once, consider defining it using the `WINDOW` keyword
+* A window that orders by a date or a timestamp adds a unique id as the last sort key, see [Dates and timestamps](#dates-and-timestamps)
 
 ```sql
 -- Good
@@ -944,55 +973,99 @@ WINDOW w AS (
 
 ## dbt guidelines
 
-### Model naming 
+### Project structure
 
-* The file and naming structure is as follows:
+* The folder and file structure is as follows:
 ```
 analytics
 ├── dbt_project.yml
+├── packages.yml
+├── macros
+├── seeds
+├── snapshots
+├── data_tests
 └── models
     ├── base
-    |    └── stripe
-    |        ├── sources.yml
-    |        ├── schema.yml
-    |        ├── base_stripe_customers.sql
-    |        └── base_stripe_invoices.sql
-    ├── interim (optional)
-    |       └── schema.yml
-    |       └── customers_all.sql
-    ├── analytics
-    |   └── core # optional folder names
-    |   |   └── schema.yml
-    |   |   └── dim_customers.sql
-    |   |   └── fact_orders.sql
-    |   └── marketing # optional folder names
-    ├── reporting (optional)
-    |       └── daily_management_metrics.sql
+    │   └── stripe
+    │       ├── sources.yml
+    │       ├── _stripe_schemas
+    │       │   ├── base_stripe_customers.yml
+    │       │   └── base_stripe_invoices.yml
+    │       ├── base_stripe_customers.sql
+    │       └── base_stripe_invoices.sql
+    ├── interim
+    │   └── customers
+    │       ├── _customers_schemas
+    │       │   └── interim_customers_merged.yml
+    │       └── interim_customers_merged.sql
+    ├── reporting
+    │   ├── core
+    │   │   ├── fact
+    │   │   │   ├── _fact_schemas
+    │   │   │   │   └── fact_orders.yml
+    │   │   │   └── fact_orders.sql
+    │   │   └── dim
+    │   │       ├── _dim_schemas
+    │   │       │   └── dim_customers.yml
+    │   │       └── dim_customers.sql
+    │   └── finance
+    │       ├── _finance_schemas
+    │       │   └── rpt_daily_mrr_per_user.yml
+    │       └── rpt_daily_mrr_per_user.sql
     └── export
-        └── braze #reverse etl schema
+        └── hubspot
+            ├── _hubspot_schemas
+            │   └── export_hubspot_user_metrics.yml
+            └── export_hubspot_user_metrics.sql
 ```
-* All objects should be plural, such as: `base_stripe_invoices`
 
-* Base tables are prefixed with `base_`, such as: `base_<source>_<object>`
+* The project root has `snapshots/` and `data_tests/` folders next to `models/`, `macros/` and `seeds/`.
 
-* Analytics tables are categorized between facts and dimensions with a prefix that indicates either, such as: `fact_orders` or `dim_customers`
+* `models/` has four layers:
 
-* Table names should reflect granularity e.g. `orders` should have one order per row and `daily_orders` should have one day per row.
+  * `base/<source>/`: one folder per source, with the base models and the source file.
 
-* Reporting tables should refer to specific reports or KPIs that are used for the visualisation tool
+  * `interim/`: business logic. Every repository has this folder. A single model may skip the interim layer when it needs no business logic.
 
-* Export tables hold data will be loaded into third-party tools via a reverse ETL process (db service users of the tools should only have access to that schema)
+  * `reporting/`: facts in `reporting/core/fact/`, dimensions in `reporting/core/dim/`, and models for one department or use case in `reporting/<department>/`.
 
+  * `export/<tool>/`: one folder per reverse ETL tool. The service user of each tool reads only that schema.
+
+* Other layer names are fine when the repository documents them.
+
+* Organise `interim/` by entity. An interim model sits in `interim/<entity>/`, where `<entity>` is the plural noun of the grain of the model (`customers`, `orders`, `invoices`), whichever sources the model reads. A project with fewer than 15 interim models may keep `interim/` flat.
+
+* Each model has its own YAML file, named after the model, in a `_<folder>_schemas/` subfolder next to the SQL files. In a base folder, `<folder>` is the source name (`_stripe_schemas/`).
+
+* Each base folder has one source file that declares only the sources: `sources.yml`, `source.yml` or `_sources.yml`. Use the same file name in every base folder of a repository.
+
+* A project that uses `{% docs %}` blocks keeps the `.md` files in a `_<folder>_docs/` subfolder.
+
+### Model naming
+
+| Layer | Pattern | Example |
+| --- | --- | --- |
+| Base | `base_<source>_<object>` | `base_stripe_invoices` |
+| Interim | `interim_<entity>_<step>` | `interim_customers_merged` |
+| Facts and dimensions | `fact_<object>`, `dim_<object>` | `fact_orders`, `dim_customers` |
+| Reporting | `rpt_<report or KPI>` | `rpt_daily_mrr_per_user` |
+| Export | `export_<tool>_<model>` | `export_hubspot_user_metrics` |
+
+* Model and table names use the plural (`base_stripe_invoices`), the same way across the repository.
+
+* A model name shows its grain: `orders` has one row per order, and `daily_orders` has one row per day.
+
+* The name of an interim model starts with the entity of its grain, which is also its folder. The rest of the name says what the step does. A model that reads one source may keep the source in the name: `interim_<entity>_<source>_<step>`.
+
+* The base model of a dlt nested table writes the `__` of the raw table name as `_`: `orders__line_items` becomes `base_<source>_orders_line_items`.
 
 ### Model configuration
 
-* If a particular configuration applies to all models in a directory, it should be specified in the `dbt_project.yml` file.
+* Configuration that applies to a whole folder is in `dbt_project.yml`, not in each model. The dbt project template in `gemma-best-practices` shows what `dbt_project.yml` holds.
 
-* The default materialization should be tables.
+* The default materialization is `table`.
 
-* Model-specific attributes (like sort/dist keys) should be specified in the model.
-
-* In-model configurations should be specified like this at the top of the model:
+* Configuration for one model (sort, dist and cluster keys) is in a `config()` block at the top of the model:
 ```
 {{
   config(
@@ -1003,86 +1076,260 @@ analytics
 }}
 ```
 
+* `dbt_project.yml` pins the dbt version with `require-dbt-version`. `packages.yml` pins every package to a version or a version range.
+
+* In YAML files, `tags` and `meta` are under `config:`. dbt Fusion rejects `tags` and `meta` at the top level.
+
 ### Modeling
 
-* Only `base_` models should select from sources.
+* Models flow from base to interim to reporting to export. No model depends on a later layer.
 
-* All other models should only select from other models.
+* Only `base_` models select from `source()`. Every other model selects from `ref()`. Snapshots are the one exception, see [Snapshots](#snapshots).
 
-* CTEs that are duplicated across models should be pulled out into their own models.
+* `rpt_` models select from facts and dimensions, not from base models.
 
-* Only `base_` models should:
+* A CTE that appears in several models becomes its own model.
 
-  * rename fields to meet above naming standards.
+#### Base models
 
-  * cast foreign keys and other fields so they can be used uniformly across the project.
+* Base models only rename columns, cast columns and apply small lasting fixes, for example they parse an id out of a messy field. Joins, aggregates and window functions belong in an `interim_` model or higher. The exceptions below are allowed, and a comment in the base model names the exception.
 
-  * contain minimal transformations that are 100% guaranteed to be useful for the foreseeable future. An example of this is parsing out the Salesforce ID from a field known to have messy data.
+  * Deduplication: a base model always deduplicates on the primary key of the source (`QUALIFY ROW_NUMBER() OVER (PARTITION BY <source key> ...)`), even when the raw table has no duplicates today. This is the one window function that a base model may use. Deduplication on any other key, or deduplication that needs business logic to pick a row, belongs in an `interim_` model.
 
-  * If you need more complex transformations to make the source useful, consider adding an `interim_` table.
+  * dlt nested tables: a nested table two or more levels deep joins the raw tables of all its nested ancestors with `source()`. The model orders its deduplication by the list positions of the ancestors, from the top level down.
 
-* Only `interim_` models should:
+  * Soft deletes: a base model may apply the delete filter that the loader prescribes.
 
-  * use aggregates, window functions, joins necessary to clean data for use in upstream models.
+* Each raw table that the loader still syncs gets exactly one base model. Empty tables and tables that the source file does not list get no model. Report a table that looks stale instead of skipping it. Exception: a dlt nested table may be joined into the base model of its parent instead of getting its own model.
 
-  * contain transformations that fundamentally alter the meaning of a column.
+* Loader bookkeeping tables (`_dlt_loads`, `_dlt_pipeline_state`, `_dlt_version`, `fivetran_audit`) get no model.
+
+* Columns that break the naming rules are renamed in the base model. Higher layers keep those names.
+
+* Cast a column only when the cast changes its type. Key columns (ids, SKUs) are the exception: always cast key columns explicitly. Semi-structured values pass through.
+
+* Never round or narrow a number in a base model. Money often arrives as a float.
+
+* Keep only the loader system columns that the key, the deduplication or the nested links need, and remove the leading underscore from their names. Exception: always keep `_fivetran_deleted` from Fivetran, because it marks the rows that the source deleted.
+
+* Comment out personal data and free text. Never delete those columns from the model. The model YAML has no entry for a column that is commented out, and the model description says in one sentence that personal data is left out.
+
+#### Interim models
+
+* Interim models hold the business logic: joins, aggregates, window functions, and any transformation that changes the meaning of a column.
+
+#### Reporting models
+
+* Facts and dimensions stay lean: final aggregations and reshaping only. Data wrangling and business logic happen in `interim/`.
+
+#### Export models
+
+* Export models add no business logic. Export models only format data for the target tool.
+
+### Keys and ids
+
+* The primary key of a model is the id of the source, with a descriptive name from the start (`user_id`, not `id`). Never use a loader row id such as `_dlt_id` as the key. A model with a one-column key builds no surrogate key.
+
+* Id columns are `STRING`. Cast id columns in the base layer.
+
+* Before you write down a key, count on the raw table its duplicates, its NULL values and the child ids that repeat across parents.
+
+* A child id that repeats across parents takes the parent id into the key. A table that unions several accounts or shops takes the account id into the key. The parent id or account id is a column of the model, not only a part of the key test.
+
+* For a composite key, build one id with `dbt_utils.generate_surrogate_key` and test the id with `unique` and `not_null`. Also test every component column with `not_null`: `generate_surrogate_key` replaces a NULL input with a placeholder, so the `not_null` test on the built id cannot find a missing component.
+
+### Dates and timestamps
+
+The time zone rules apply to Snowflake. The rules do not apply to BigQuery, where every `TIMESTAMP` is in UTC. The rules on ordering and on duration names apply to every warehouse.
+
+* A project names one reporting time zone. Every timestamp column and date column that leaves a base model is in the reporting time zone.
+
+* Time zone conversion happens in base models only. Higher layers never call `CONVERT_TIMEZONE`.
+
+* Convert each timestamp explicitly. Never rely on a session `TIMEZONE` setting: the setting does not change a Unix epoch or a `TIMESTAMP_TZ` cast.
+
+* Convert a timestamp to the reporting time zone first. Then cast the timestamp with `::DATE` or truncate it with `DATE_TRUNC`. A date column is the calendar day in the reporting time zone.
+
+* A column that stays in UTC on purpose ends in `_utc`. A comment and the column description give the reason.
+
+* `ROW_NUMBER`, `MIN_BY` and `MAX_BY` that order by a date or a timestamp add a unique id as the last sort key. A tie then gives the same row on every build.
+
+* A model that picks one row per group by a date or a timestamp tests its input: the partition columns plus the sort key are unique (`dbt_utils.unique_combination_of_columns`). A failure shows a tie that only the tie-breaker decides. Use the severity `warn` where ties are expected.
+
+```sql
+-- Good: convert first, then cast, and break ties with a unique id
+SELECT
+    order_id
+  , CONVERT_TIMEZONE('UTC', 'Europe/Berlin', created_at_raw) AS created_at
+  , CONVERT_TIMEZONE('UTC', 'Europe/Berlin', created_at_raw)::DATE AS created_date
+
+FROM orders
+QUALIFY ROW_NUMBER() OVER (
+  PARTITION BY order_id
+  ORDER BY updated_at DESC, load_id DESC
+) = 1
+
+-- Bad: the date is the UTC day, and a tie on updated_at picks a random row
+SELECT
+    order_id
+  , created_at_raw::DATE AS created_date
+
+FROM orders
+QUALIFY ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY updated_at DESC) = 1
+```
+
+### Incremental models
+
+* A model is incremental only when a full rebuild takes too long or costs too much. A comment in the `config()` block gives the reason.
+
+* Every incremental model sets `unique_key` to its primary key and tests that key with `unique` and `not_null`. Exception on BigQuery: a model with `incremental_strategy='insert_overwrite'` needs no `unique_key` when it replaces whole partitions and the partition is the unit that the model reloads.
+
+* The incremental filter reprocesses a lookback window, not only the rows newer than the latest row in the table. The length of the window is a var, and the model description states it.
+
+* A full refresh and an incremental run give the same table. Logic that needs the full history, such as a window over all rows, does not sit behind the incremental filter.
+
+* Every incremental model runs with `--full-refresh` on a schedule that the project documents. A model that must never be rebuilt sets `full_refresh: false` with a comment.
+
+* Every incremental model sets `on_schema_change` explicitly. The dbt default `ignore` leaves a new column out without an error.
+
+* Optional, for big models: the first build of an incremental model in development is a full build. Defer the model to production, or limit its dates with one standard `target.name == 'dev'` branch. The compiled SQL then differs between targets, so read the compiled SQL when you debug.
+
+### Snapshots
+
+* Use a snapshot only where the source keeps no history.
+
+* A snapshot selects straight from `source()`, with no filters, transformations or joins. Document an exception in the repository.
+
+### Manual fixes
+
+* A correction by hand lives in a seed, with one row per corrected record and a `reason` column. Models join the seed. Models never fix records with a `CASE` on ids.
+
+* A hard-coded list of ids or values that a model filters or maps on lives in a seed or a var, not inside the SQL.
 
 ### Testing
 
-* The primary key of each model must be tested with `unique` and `not_null` tests. 
+* The primary key of every model has a `unique` test and a `not_null` test.
 
-* Use the [dbt utils](https://github.com/dbt-labs/dbt-utils/tree/0.1.7/#schema-tests) and [great expectations](https://github.com/calogica/dbt-expectations/tree/0.1.2/) community packages for tests.
+* Tests beyond the built-in tests come from the [dbt utils](https://github.com/dbt-labs/dbt-utils) and [dbt expectations](https://github.com/metaplane/dbt-expectations) packages by default. A project can add custom tests.
 
-* Source models:
+* A `CASE` or a macro that maps source values has an `accepted_values` test on its input or on its output. A new source value then fails the build instead of landing in `ELSE`.
 
-  * Freshness [tests](https://docs.getdbt.com/reference/resource-properties/freshness) help monitor sources where the ETL tool does not allow for this.
+* Test a foreign key with `relationships` only where the relationship holds on every row. Otherwise, document the foreign key.
+
+* A dlt nested table tests `dlt_parent_id` against the `dlt_id` of its parent with `relationships`.
+
+* Every test states its owner, a description and the action to take when it fails, at the severity `warn` and at the severity `error`. The test carries this information in `meta`, so that an alert reaches the right owner. A test at the severity `warn` also says in its description why it only warns.
 ```
-version: 2
+models:
+  - name: base_gsheets_business_targets
+    columns:
+      - name: target_id
+        data_tests:
+          - unique:
+              config:
+                meta:
+                  description: Several rows in the targets sheet have the same month and channel.
+                  resolution_steps: Remove the duplicated rows from the sheet.
+                  failure_owner: finance_team
+                  cc_failure_alert: analytics_engineering
+```
 
+* A source declares `freshness:` unless the loading tool monitors freshness. `loaded_at_field` is the column that the loader writes at load time. A nested table without that column sets `freshness: null`. The default `warn_after` is 3 days.
+```
 sources:
   - name: stripe
-    freshness:
-      warn_after:
-        count: 1
-        period: day
-      error_after:
-        count: 36
-        period: hour
-    loaded_at_field: _sdc_extracted_at
+    config:
+      freshness:
+        warn_after:
+          count: 3
+          period: day
+      loaded_at_field: _sdc_extracted_at
 ```
-  * Additional column value tests can be added to ensure that data inputs conform to your expectations.
 
- * Distributional [tests](https://github.com/calogica/dbt-expectations/tree/0.1.2/#distributional-functions) help monitor unreliable ETL sources.
-
-* Transformations should:
-
-  * be validated in the BI tool, preferably against a predefined acceptance criteria.
-
-  * Additional column value tests are recommended for `interim_` tables and complex transformations.
+* Before a model change ships, check its output against the acceptance criteria agreed with the stakeholder. For example, compare the numbers in the BI tool with the expected figures. Interim models and complex models also get column value tests (`dbt_expectations`).
 
 ### Documentation
 
-* Depending on the BI tool, tables that are exposed in the BI tool should be documented for end users. Whenever possible, reporting table documentation should contain the metadata needed to sync dbt documentation from the dbt `.yml` file to the reporting tool. 
+#### Model descriptions
 
-  * Explain what the table contains – e.g. `fact_orders` described as `Represents an individual order`.
+* A model description starts with the grain: "One row per `<entity>` [per `<time unit>`]." Then it gives the purpose, the main sources, and any filter or transformation that is not obvious.
 
-  * Note what was filtered out from the table.
+* Every model that the BI tool exposes says what one row is and what was filtered out.
 
-  * Primary keys and foreign keys do not need to be documented if their origin is clear – e.g. `shopify_customer_id` will not be mixed up with `stripe_customer_id`.
+* A base model description gives the table, its grain, its key, what was left out and why. It links the ERD document of the source.
 
- * Add an explanation to every new field that was not in the source table:
+* Model YAML carries `meta.status`, with a value from the status list of the project. Reporting models and sources also carry `meta.business_owner`. Base models and interim models do not carry `meta.business_owner`.
 
-   * Explain how metrics are calculated.
+* A source carries `meta.connector` (where the pipeline code lives) and `meta.api_docs`.
 
-   * Specify the origin of new dimension fields – e.g. if you generated a label called `market` that uses a `COALESCE` between shipping and billing country names, explain that.
+* A seed that comes from a Google Sheet has the URL of the sheet in its description.
 
-* Pro tip: you can copy and paste documentation from Fivetran’s dbt [packages](https://hub.getdbt.com/), which cover many sources   
+* Push descriptions to the warehouse with `+persist_docs: {relation: true, columns: true}`.
 
-* For source tables, we will rely on the API documentation. Optionally, you can add a link to the ETL repo.
+#### Column descriptions
 
-* For seeds relying on GoogleSheets, add the URL to the documentation for debugging failures.
+* Write each column description inline, as the `description:` of the column in the model YAML.
 
-* Use inline comments for any confusing or implicit logic that cannot be understood from the code alone.
+* A column description adds information beyond the column name: its meaning, what it references or where it comes from, and the business logic behind it. Never restate the name (`customer_id`: "The customer ID").
+
+* Every column that is not in the source is described: how a metric is calculated, or where a dimension comes from.
+
+* Amounts name their currency and say whether they are gross or net. Timestamps name their time zone. Durations and quantities name their unit.
+
+* A key needs no description when its origin is clear (`shopify_customer_id`). A key that comes from a union (`customer_id`) must be described.
+
+* A surrogate key is described as one, with its input columns.
+
+* A foreign key column names its target `model.column` and carries `meta.joins_to`.
+
+* Descriptions come from the vendor documentation or the connector code. Where neither covers a column, the description is a best guess, marked as unverified so that a reviewer can confirm it.
+
+* Loader system columns are described from the loader documentation.
+
+#### Wording
+
+* Descriptions explain why a filter, a join or a rule exists. They do not paraphrase SQL that the reader can see.
+
+* Use one term per concept across all descriptions. Reuse the terms that the repository already uses, and never rotate synonyms ("customer", "client", "account" for the same thing).
+
+* Use plain words, the active voice with a named actor, and the present tense ("Stripe sends one row per invoice", not "Invoices are sent"). No filler such as "powerful" or "simply".
+
+* Lead with the point. Keep sentences under about 25 words, keep articles, repeat the noun instead of an unclear "it" or "this", and break up stacks of more than three nouns.
+
+* Descriptions hold no names of people, decision dates or ticket numbers.
+
+```
+models:
+  - name: fact_order_lines
+    description: >
+      One row per line item of a customer order. Finance uses this model for revenue
+      attribution. Sources: Shopify and Amazon order lines. Test orders are left out.
+    config:
+      meta:
+        status: production
+        business_owner: finance_team
+    columns:
+      - name: net_revenue
+        description: >
+          Gross revenue minus the discount amount of the line item, in EUR, net of VAT.
+```
+
+#### Comments in SQL
+
+* Comment any logic that the code alone does not explain, for example why a date filter replaces an id filter.
+
+* Do not write comments that only narrate a routine rename, cast or function choice. Explain why, never what.
+
+* A complex model starts with a `/* MODEL STRUCTURE */` comment that lists its inputs and its main steps.
+
+```sql
+WHERE type IN ('refund_line', 'order_line')
+  /*
+   * Filter by date and not by order_id: a customer can refund a product after
+   * tracking started, on an order placed before tracking started.
+   */
+  AND day_date >= '2024-02-01'
+```
 
 ### YAML style guide
 
@@ -1120,9 +1367,11 @@ models:
 
 * When using Jinja delimiters, use spaces on the inside of your delimiter, like `{{ this }}` instead of `{{this}}`
 
+* `ref()` and `source()` take their arguments in single quotes: `{{ ref('orders') }}`
+
 * Use newlines to visually indicate logical blocks of Jinja.
 
-* Keep code [DRY](https://docs.getdbt.com/docs/building-a-dbt-project/jinja-macros) by using dbt Jinja macros.
+* Keep code [DRY](https://docs.getdbt.com/docs/building-a-dbt-project/jinja-macros) by using dbt Jinja macros. A calculation that is repeated 3 or more times becomes a macro.
 
 * Not only it helps keep the code DRY, it also helps to have complex calculations in one place and maintain it there.
 
