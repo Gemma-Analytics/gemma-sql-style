@@ -1094,11 +1094,11 @@ analytics
 
 * Base models only rename columns, cast columns and apply small lasting fixes, for example they parse an id out of a messy field. Joins, aggregates and window functions belong in an `interim_` model or higher. The exceptions below are allowed, and a comment in the base model names the exception.
 
-  * Deduplication: a base model always deduplicates on the primary key of the source (`QUALIFY ROW_NUMBER() OVER (PARTITION BY <source key> ...)`), even when the raw table has no duplicates today. This is the one window function that a base model may use. Deduplication on any other key, or deduplication that needs business logic to pick a row, belongs in an `interim_` model.
+  * Deduplication: a base model always deduplicates on the primary key of the source (`QUALIFY ROW_NUMBER() OVER (PARTITION BY <source key> ...)`), even when the raw table has no duplicates today. The sort order ends with a unique sort key, so that a tie gives the same row on every build. This is the one window function that a base model may use. Deduplication on any other key, or deduplication that needs business logic to pick a row, belongs in an `interim_` model.
 
-  * dlt nested tables: a nested table two or more levels deep joins the raw tables of all its nested ancestors with `source()`. The model orders its deduplication by the list positions of the ancestors, from the top level down.
+  * dlt nested tables: every nested table joins the raw tables of all its ancestors with `source()`. The join gives the model the business id of its parent, which stays the same across loads, unlike `_dlt_parent_id`. The model orders its deduplication by the load of the root row first, then by the list positions of the ancestors, from the top level down.
 
-  * Soft deletes: a base model may apply the delete filter that the loader prescribes.
+  * Soft deletes: a base model keeps the delete flag of the loader (`_fivetran_deleted`) as a column and does not filter on it. The models that read the base model decide whether a deleted row counts. A Fivetran table without a key (keyed on `_fivetran_id`) is the one exception: its base model filters out the deleted rows, because the filter removes the superseded versions of updated rows.
 
 * Each raw table that the loader still syncs gets exactly one base model. Empty tables and tables that the source file does not list get no model. Report a table that looks stale instead of skipping it. Exception: a dlt nested table may be joined into the base model of its parent instead of getting its own model.
 
@@ -1134,7 +1134,7 @@ analytics
 
 * Before you write down a key, count on the raw table its duplicates, its NULL values and the child ids that repeat across parents.
 
-* A child id that repeats across parents takes the parent id into the key. A table that unions several accounts or shops takes the account id into the key. The parent id or account id is a column of the model, not only a part of the key test.
+* A child id that repeats across parents takes the parent id into the key. A table that unions several accounts or shops takes the account id into the key. The parent id or account id is a column of the model, not only a part of the key test. The parent id is the business id of the parent, never a loader row id such as `_dlt_parent_id`, which changes on every load.
 
 * For a composite key, build one id with `dbt_utils.generate_surrogate_key` and test the id with `unique` and `not_null`. Also test every component column with `not_null`: `generate_surrogate_key` replaces a NULL input with a placeholder, so the `not_null` test on the built id cannot find a missing component.
 
