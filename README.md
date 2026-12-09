@@ -1142,7 +1142,7 @@ analytics
 
 The time zone rules apply to Snowflake. The rules do not apply to BigQuery, where every `TIMESTAMP` is in UTC. The rules on ordering and on duration names apply to every warehouse.
 
-* A project names one reporting time zone. Every timestamp column and date column that leaves a base model is in the reporting time zone.
+* A project names one reporting time zone, in the var `reporting_timezone` of `dbt_project.yml`. No other file repeats it. Every timestamp column and date column that leaves a base model is in the reporting time zone.
 
 * Time zone conversion happens in base models only. Higher layers never call `CONVERT_TIMEZONE`.
 
