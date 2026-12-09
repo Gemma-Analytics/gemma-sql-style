@@ -1023,13 +1023,13 @@ analytics
 
 * `models/` has four layers:
 
-  * `base/<source>/`: one folder per source, with the base models and the source file.
+  * `base/<source>/`: one folder per source, with the base models and the source file. Every repository has this folder.
 
   * `interim/`: business logic. Every repository has this folder. A single model may skip the interim layer when it needs no business logic.
 
-  * `reporting/`: facts in `reporting/core/fact/`, dimensions in `reporting/core/dim/`, and models for one department or use case in `reporting/<department>/`.
+  * `reporting/`: facts in `reporting/core/fact/`, dimensions in `reporting/core/dim/`, and models for one department or use case in `reporting/<department>/`. The `reporting/<department>/` folders are optional.
 
-  * `export/<tool>/`: one folder per reverse ETL tool. The service user of each tool reads only that schema.
+  * `export/<tool>/` (optional): one folder per reverse ETL tool. The service user of each tool reads only that schema. A repository without reverse ETL has no `export/` folder.
 
 * Other layer names are fine when the repository documents them.
 
@@ -1037,7 +1037,7 @@ analytics
 
 * Each model has its own YAML file, named after the model, in a `_<folder>_schemas/` subfolder next to the SQL files. In a base folder, `<folder>` is the source name (`_stripe_schemas/`).
 
-* Each base folder has one source file that declares only the sources: `sources.yml`, `source.yml` or `_sources.yml`. Use the same file name in every base folder of a repository.
+* Each base folder has one source file that declares only the sources, not the models: `sources.yml`, `source.yml` or `_<source>.yml`. Use the same file name pattern in every base folder of a repository.
 
 * A project that uses `{% docs %}` blocks keeps the `.md` files in a `_<folder>_docs/` subfolder.
 
