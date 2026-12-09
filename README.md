@@ -1154,7 +1154,7 @@ The time zone rules apply to Snowflake. The rules do not apply to BigQuery, wher
 
 * `ROW_NUMBER`, `MIN_BY` and `MAX_BY` that order by a date or a timestamp add a unique id as the last sort key. A tie then gives the same row on every build.
 
-* A model that picks one row per group by a date or a timestamp tests its input: the partition columns plus the sort key are unique (`dbt_utils.unique_combination_of_columns`). A failure shows a tie that only the tie-breaker decides. Use the severity `warn` where ties are expected.
+* A model that picks one row per group by a date or a timestamp tests its input: the partition columns plus the sort key are unique (`dbt_utils.unique_combination_of_columns`). A failure shows a tie that only the tie-breaker decides. The rule also applies to the deduplication of a base model: the source table has the test on the source key plus the load column or cursor that orders the deduplication. Use the severity `warn` where ties are expected.
 
 ```sql
 -- Good: convert first, then cast, and break ties with a unique id
