@@ -927,7 +927,7 @@ FROM users
 #### Window functions
 
 * You can leave it on its own line or break it up into multiple ones depending on its length ([Line character limit](#line-character-limit))
-* If the window is long, or used more than once, consider defining it using the `WINDOW` keyword
+* If the window is long, or used more than once, consider defining it using the `WINDOW` keyword. Snowflake does not support the `WINDOW` keyword: on Snowflake, write the window inside each `OVER ()`
 * A window that orders by a date or a timestamp adds a unique id as the last sort key, see [Dates and timestamps](#dates-and-timestamps)
 
 ```sql
@@ -951,7 +951,7 @@ SELECT
 
 FROM users
 
--- Good
+-- Good, except on Snowflake
 SELECT
     user_id
   , name
