@@ -1257,7 +1257,7 @@ models:
                   failure_owner: analytics_engineering
 ```
 
-* A test on data from a source inherits the `meta.business_owner` of the source as its owner. Write `failure_owner` in the `meta` of the test only when another team fixes the cause, for example the data team for a bug in the code. Never invent an owner.
+* A test on a reporting model inherits the `meta.business_owner` of the model. A test on a base or interim model inherits the `meta.business_owner` of its upstream source. With several sources upstream, the test names its `failure_owner`. Write `failure_owner` in the `meta` of the test only when another team fixes the cause, for example the data team for a bug in the code. Never invent an owner.
 
 * `cc_failure_alert` names who else gets the alert. It is optional: write it only when the alert setup of the repository reads it.
 
