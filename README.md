@@ -1218,7 +1218,9 @@ QUALIFY ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY updated_at DESC) = 1
 
 * A dlt nested table tests `dlt_parent_id` against the `dlt_id` of its parent with `relationships`.
 
-* Every test states its owner, a description and the action to take when it fails, at the severity `warn` and at the severity `error`. The test carries this information in `meta`, so that an alert reaches the right owner. A test at the severity `warn` also says in its description why it only warns. * Write the `resolution_steps` so that the person or the agent who gets the alert can act without asking. Give a query that lists the failing rows. Then state who fixes the cause and how:
+* Every test has an owner, a description and the action to take when it fails, at the severity `warn` and at the severity `error`. The test carries the description and the action in `meta` as `description` and `resolution_steps`, so that an alert reaches the right owner with what they need. A test at the severity `warn` also says in its description why it only warns.
+
+* Write the `resolution_steps` so that the person or the agent who gets the alert can act without asking. Give a query that lists the failing rows. Then state who fixes the cause and how:
   * **The cause is in a source system:** name the owner, the system and the change to ask for. An agent can then draft the message to the owner.
   * **The cause is in the code:** name the model or the macro and the change to make. An agent can then open a pull request.
   * **Both are possible:** state how to tell the two cases apart.
@@ -1236,8 +1238,7 @@ models:
                     List the duplicates with
                     SELECT month, channel, COUNT(*) AS row_count FROM base_gsheets_business_targets GROUP BY month, channel HAVING COUNT(*) > 1.
                     Ask finance_team to remove the duplicated rows from the targets sheet.
-                  failure_owner: finance_team
-                  cc_failure_alert: analytics_engineering
+                  # no failure_owner: the test inherits finance_team, the business_owner of the targets sheet source
   - name: int_orders
     columns:
       - name: sales_channel
@@ -1254,10 +1255,11 @@ models:
                     If the value is a new channel, add it to the mapping in int_orders and to this test.
                     If the value is a typo, ask sales_team to correct it in the CRM.
                   failure_owner: analytics_engineering
-                  cc_failure_alert: sales_team
 ```
 
-* A test on data from a source uses the `meta.business_owner` of the source as its `failure_owner`, unless the test names another owner. Never invent an owner.
+* A test on data from a source inherits the `meta.business_owner` of the source as its owner. Write `failure_owner` in the `meta` of the test only when another team fixes the cause, for example the data team for a bug in the code. Never invent an owner.
+
+* `cc_failure_alert` names who else gets the alert. It is optional: write it only when the alert setup of the repository reads it.
 
 * A change that adds or changes a business rule with edge cases (dates, boundaries, thresholds, tiers, mappings) has one dbt unit test per example and per edge case. A change that fixes a bug in logic has a unit test that fails on the old code and passes on the fix. A unit test is optional for other complex SQL, such as window functions, `QUALIFY`, deduplication and tie breaks. Do not write one for a rename, a cast, a pass-through column or a simple join. Unit tests need dbt 1.8 or later. On an older version, the project has no unit tests.
 
