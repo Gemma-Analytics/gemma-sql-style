@@ -1218,7 +1218,7 @@ QUALIFY ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY updated_at DESC) = 1
 
 * A dlt nested table tests `dlt_parent_id` against the `dlt_id` of its parent with `relationships`.
 
-* Every test states its owner, a description and the action to take when it fails, at the severity `warn` and at the severity `error`. The test carries this information in `meta`, so that an alert reaches the right owner. A test at the severity `warn` also says in its description why it only warns.
+* Every test states its owner, a description and the action to take when it fails, at the severity `warn` and at the severity `error`. The test carries this information in `meta`, so that an alert reaches the right owner. A test at the severity `warn` also says in its description why it only warns. The `resolution_steps` name the place where the owner sees the failing rows: the stored failures table, a BI card or a query. An alert without that place only reaches the dbt log.
 ```
 models:
   - name: base_gsheets_business_targets
@@ -1229,10 +1229,49 @@ models:
               config:
                 meta:
                   description: Several rows in the targets sheet have the same month and channel.
-                  resolution_steps: Remove the duplicated rows from the sheet.
+                  resolution_steps: Find the duplicated rows in the stored failures table of this test, then remove them from the sheet.
                   failure_owner: finance_team
                   cc_failure_alert: analytics_engineering
 ```
+
+* A test that fails in production for a known reason that the data team cannot fix alone has `known_failure_ticket` and `known_failure_review_by` in `meta`. The ticket tracks the fix. On the review date, the owner fixes the cause, raises the threshold with a reason, or removes the test. A known failure does not block a change that does not touch the tested model.
+```
+data_tests:
+  - dbt_utils.accepted_range:
+      arguments:
+        column_name: discount_rate
+        max_value: 0.5
+      config:
+        severity: warn
+        meta:
+          description: Two teams must agree on the discount cap. The test only warns until they agree.
+          resolution_steps: Find the rows in the stored failures table of this test.
+          failure_owner: sales_team
+          known_failure_ticket: ANA-123
+          known_failure_review_by: 2027-03-31
+```
+
+* Each source declares in `meta.owner` the team that fixes data at the source. A test on data from that source uses this team as its `failure_owner`, unless the test states another owner. Never invent an owner.
+
+* A change that adds or changes a business rule with edge cases (dates, boundaries, thresholds, tiers, mappings) has one dbt unit test per example and per edge case. A change that fixes a bug in logic has a unit test that fails on the old code and passes on the fix. A unit test is optional for other complex SQL, such as window functions, `QUALIFY`, deduplication and tie breaks. Do not write one for a rename, a cast, a pass-through column or a simple join. Unit tests need dbt 1.8 or later. On an older version, the project has no unit tests.
+
+* A unit test holds invented rows only, never a value copied from production, because fixtures are in git. Use ids 1, 2 and 3, round amounts and obvious dates. Write one case per unit test. Give only the columns that the case reads, and mock only the inputs that the case needs. Name the test after the rule.
+```
+unit_tests:
+  - name: churn_on_first_of_month_churns_same_month
+    model: int_subscriptions_churned
+    given:
+      - input: ref('base_stripe_subscriptions')
+        rows:
+          - {subscription_id: 1, canceled_at: '2025-03-01'}
+    expect:
+      rows:
+        - {subscription_id: 1, churn_month: '2025-03-01'}
+```
+
+* Run unit tests during development and in CI. The production job can skip them with `--exclude-resource-type unit_test`, because the code does not change between scheduled runs. This is a recommendation. When a unit test fails after a change, update the expected rows only when the rule itself changed, and state the reason in the pull request.
+
+* A test that you add after an incident names the incident and its date in a comment. A threshold names the date when you set it and the count that production showed then.
 
 * A source declares `freshness:` unless the loading tool monitors freshness. `loaded_at_field` is the column that the loader writes at load time. A nested table without that column sets `freshness: null`. The default `warn_after` is 3 days.
 ```
