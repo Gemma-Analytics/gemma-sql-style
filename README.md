@@ -1218,7 +1218,10 @@ QUALIFY ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY updated_at DESC) = 1
 
 * A dlt nested table tests `dlt_parent_id` against the `dlt_id` of its parent with `relationships`.
 
-* Every test states its owner, a description and the action to take when it fails, at the severity `warn` and at the severity `error`. The test carries this information in `meta`, so that an alert reaches the right owner. A test at the severity `warn` also says in its description why it only warns. The `resolution_steps` name the place where the owner sees the failing rows: the stored failures table, a BI card or a query. An alert without that place only reaches the dbt log.
+* Every test states its owner, a description and the action to take when it fails, at the severity `warn` and at the severity `error`. The test carries this information in `meta`, so that an alert reaches the right owner. A test at the severity `warn` also says in its description why it only warns. * Write the `resolution_steps` so that the person or the agent who gets the alert can act without asking. Give a query that lists the failing rows. Then state who fixes the cause and how:
+  * **The cause is in a source system:** name the owner, the system and the change to ask for. An agent can then draft the message to the owner.
+  * **The cause is in the code:** name the model or the macro and the change to make. An agent can then open a pull request.
+  * **Both are possible:** state how to tell the two cases apart.
 ```
 models:
   - name: base_gsheets_business_targets
@@ -1229,9 +1232,29 @@ models:
               config:
                 meta:
                   description: Several rows in the targets sheet have the same month and channel.
-                  resolution_steps: Find the duplicated rows in the stored failures table of this test, then remove them from the sheet.
+                  resolution_steps: >
+                    List the duplicates with
+                    SELECT month, channel, COUNT(*) AS row_count FROM base_gsheets_business_targets GROUP BY month, channel HAVING COUNT(*) > 1.
+                    Ask finance_team to remove the duplicated rows from the targets sheet.
                   failure_owner: finance_team
                   cc_failure_alert: analytics_engineering
+  - name: int_orders
+    columns:
+      - name: sales_channel
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['online', 'retail', 'wholesale']
+              config:
+                meta:
+                  description: An order has a sales channel that the channel mapping does not know.
+                  resolution_steps: >
+                    List the new values with
+                    SELECT sales_channel, COUNT(*) AS order_count FROM int_orders WHERE sales_channel NOT IN ('online', 'retail', 'wholesale') GROUP BY sales_channel.
+                    If the value is a new channel, add it to the mapping in int_orders and to this test.
+                    If the value is a typo, ask sales_team to correct it in the CRM.
+                  failure_owner: analytics_engineering
+                  cc_failure_alert: sales_team
 ```
 
 * A test that fails in production for a known reason that the data team cannot fix alone has `known_failure_ticket` and `known_failure_review_by` in `meta`. The ticket tracks the fix. On the review date, the owner fixes the cause, raises the threshold with a reason, or removes the test. A known failure does not block a change that does not touch the tested model.
@@ -1245,7 +1268,9 @@ data_tests:
         severity: warn
         meta:
           description: Two teams must agree on the discount cap. The test only warns until they agree.
-          resolution_steps: Find the rows in the stored failures table of this test.
+          resolution_steps: >
+            List the rows with SELECT order_id, discount_rate FROM int_orders WHERE discount_rate > 0.5.
+            Until the cap is agreed, ask nobody to change them. Check the ticket for the decision.
           failure_owner: sales_team
           known_failure_ticket: ANA-123
           known_failure_review_by: 2027-03-31
