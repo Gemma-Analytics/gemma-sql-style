@@ -1257,26 +1257,7 @@ models:
                   cc_failure_alert: sales_team
 ```
 
-* A test that fails in production for a known reason that the data team cannot fix alone has `known_failure_ticket` and `known_failure_review_by` in `meta`. The ticket tracks the fix. On the review date, the owner fixes the cause, raises the threshold with a reason, or removes the test. A known failure does not block a change that does not touch the tested model.
-```
-data_tests:
-  - dbt_utils.accepted_range:
-      arguments:
-        column_name: discount_rate
-        max_value: 0.5
-      config:
-        severity: warn
-        meta:
-          description: Two teams must agree on the discount cap. The test only warns until they agree.
-          resolution_steps: >
-            List the rows with SELECT order_id, discount_rate FROM int_orders WHERE discount_rate > 0.5.
-            Until the cap is agreed, ask nobody to change them. Check the ticket for the decision.
-          failure_owner: sales_team
-          known_failure_ticket: ANA-123
-          known_failure_review_by: 2027-03-31
-```
-
-* Each source declares in `meta.owner` the team that fixes data at the source. A test on data from that source uses this team as its `failure_owner`, unless the test states another owner. Never invent an owner.
+* A test on data from a source uses the `meta.business_owner` of the source as its `failure_owner`, unless the test names another owner. Never invent an owner.
 
 * A change that adds or changes a business rule with edge cases (dates, boundaries, thresholds, tiers, mappings) has one dbt unit test per example and per edge case. A change that fixes a bug in logic has a unit test that fails on the old code and passes on the fix. A unit test is optional for other complex SQL, such as window functions, `QUALIFY`, deduplication and tie breaks. Do not write one for a rename, a cast, a pass-through column or a simple join. Unit tests need dbt 1.8 or later. On an older version, the project has no unit tests.
 
