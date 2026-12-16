@@ -745,7 +745,7 @@ FROM (
 
 * Starting and closing CTE parentheses are on the same line if you have multiple CTEs (easier to out-comment)
 * dbt: Always have clean "import" CTEs that consist just of a reference to other dbt models at the start - this way you make it clear which models are references, and the sources are reusable for different calculations within the query
-* An import CTE uses `SELECT *` only when the model needs all or most of the columns. Otherwise the import CTE selects the columns that the model uses
+* An import CTE is `SELECT * FROM {{ ref(...) }}` (or `source()`) on one line. It may list the columns instead, but only when the model needs 3 columns or fewer
 * End a model with a CTE called `final` and `SELECT * FROM final`
 * The `final` CTE lists every column by name. Other CTEs may use `SELECT *` to pass columns through
 
@@ -1305,7 +1305,7 @@ sources:
 
 * A base model description gives the table, its grain, its key, what was left out and why. It links the ERD document of the source.
 
-* Model YAML carries `meta.status`, with a value from the status list of the project. Reporting models and sources also carry `meta.business_owner`. Base models and interim models do not carry `meta.business_owner`.
+* Model YAML carries `meta.status`. The standard values are `build` (initial build: the numbers are expected to move) and `live` (the client was told to use the numbers). A model whose key is missing counts as `build`; set `live` in the pull request that hands the model over. A project may use values of its own and lists each one, with whether it counts as live, in its project documentation. Reporting models and sources also carry `meta.business_owner`. Base models and interim models do not carry `meta.business_owner`.
 
 * A source carries `meta.connector` (where the pipeline code lives) and `meta.api_docs`.
 
@@ -1353,7 +1353,7 @@ models:
       attribution. Sources: Shopify and Amazon order lines. Test orders are left out.
     config:
       meta:
-        status: production
+        status: live
         business_owner: finance_team
     columns:
       - name: net_revenue
