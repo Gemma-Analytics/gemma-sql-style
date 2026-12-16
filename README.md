@@ -1305,7 +1305,7 @@ sources:
 
 * A base model description gives the table, its grain, its key, what was left out and why. It links the ERD document of the source.
 
-* Model YAML carries `meta.status`, with a value from the status list of the project. Reporting models and sources also carry `meta.business_owner`. Base models and interim models do not carry `meta.business_owner`.
+* Model YAML carries `meta.status`. The standard values are `build` (initial build: the numbers are expected to move) and `live` (the client was told to use the numbers). A model whose key is missing counts as `build`; set `live` in the pull request that hands the model over. A project may use values of its own and lists each one, with whether it counts as live, in its project documentation. Reporting models and sources also carry `meta.business_owner`. Base models and interim models do not carry `meta.business_owner`.
 
 * A source carries `meta.connector` (where the pipeline code lives) and `meta.api_docs`.
 
@@ -1353,7 +1353,7 @@ models:
       attribution. Sources: Shopify and Amazon order lines. Test orders are left out.
     config:
       meta:
-        status: production
+        status: live
         business_owner: finance_team
     columns:
       - name: net_revenue
