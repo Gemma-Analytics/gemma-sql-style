@@ -745,7 +745,7 @@ FROM (
 
 * Starting and closing CTE parentheses are on the same line if you have multiple CTEs (easier to out-comment)
 * dbt: Always have clean "import" CTEs that consist just of a reference to other dbt models at the start - this way you make it clear which models are references, and the sources are reusable for different calculations within the query
-* An import CTE uses `SELECT *` only when the model needs all or most of the columns. Otherwise the import CTE selects the columns that the model uses
+* An import CTE is `SELECT * FROM {{ ref(...) }}` (or `source()`) on one line. It may list the columns instead, but only when the model needs 3 columns or fewer
 * End a model with a CTE called `final` and `SELECT * FROM final`
 * The `final` CTE lists every column by name. Other CTEs may use `SELECT *` to pass columns through
 
